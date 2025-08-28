@@ -51,23 +51,23 @@ static esp_routable_packet_t txp;
 static void system_task(void *pvParameters) {
 
   // Send jump to GAP8 firmware at startup
-  cpxInitRoute(CPX_T_ESP32, CPX_T_GAP8, CPX_F_BOOTLOADER, &txp.route);
-  txp.data[0] = 0x06;
-  txp.dataLength = 1;
-  espAppSendToRouterBlocking(&txp);
+  // cpxInitRoute(CPX_T_ESP32, CPX_T_GAP8, CPX_F_BOOTLOADER, &txp.route);
+  // txp.data[0] = 0x06;
+  // txp.dataLength = 1;
+  // espAppSendToRouterBlocking(&txp);
 
   while (1) {
     com_receive_system_blocking(&rxp);
     SystemCommandPacket_t * systemCommandPacket = (SystemCommandPacket_t*) rxp.data;
 
     switch (systemCommandPacket->cmd) {
-      case SYSTEM_RESET_GAP8:
-        resetGAP8();
-        cpxInitRoute(rxp.route.destination, rxp.route.source, CPX_F_SYSTEM, &txp.route);
-        txp.data[0] = SYSTEM_RESET_GAP8;
-        txp.dataLength = 1;
-        espAppSendToRouterBlocking(&txp);
-        break;
+      // case SYSTEM_RESET_GAP8:
+      //   resetGAP8();
+      //   cpxInitRoute(rxp.route.destination, rxp.route.source, CPX_F_SYSTEM, &txp.route);
+      //   txp.data[0] = SYSTEM_RESET_GAP8;
+      //   txp.dataLength = 1;
+      //   espAppSendToRouterBlocking(&txp);
+      //   break;
       default:
         printf("Not handing system command 0x%X\n", systemCommandPacket->cmd);
         break;

@@ -45,7 +45,7 @@
 #include "esp_netif.h"
 
 #include "com.h"
-#define BLINK_GPIO 4
+#define BLINK_GPIO 2
 
 static esp_routable_packet_t rxp;
 static esp_routable_packet_t txp;
@@ -151,7 +151,7 @@ static void event_handler(void* handlerArg, esp_event_base_t eventBase, int32_t 
           txp.dataLength = 1 + sizeof(uint32_t);
 
           // TODO: We should probably not block here...
-          espAppSendToRouterBlocking(&txp);
+          // espAppSendToRouterBlocking(&txp);
 
           txp.route.destination = CPX_T_STM32;
           espAppSendToRouterBlocking(&txp);
@@ -339,7 +339,7 @@ static void wifi_task(void *pvParameters) {
     txp.data[0] = WIFI_CTRL_STATUS_CLIENT_CONNECTED;
     txp.data[1] = 1;    // connected
     txp.dataLength = 2;
-    espAppSendToRouterBlocking(&txp);
+    //espAppSendToRouterBlocking(&txp);
 
     txp.route.destination = CPX_T_STM32;
     espAppSendToRouterBlocking(&txp);
@@ -353,7 +353,7 @@ static void wifi_task(void *pvParameters) {
     txp.data[0] = WIFI_CTRL_STATUS_CLIENT_CONNECTED;
     txp.data[1] = 0;    // disconnected
     txp.dataLength = 2;
-    espAppSendToRouterBlocking(&txp);
+    //espAppSendToRouterBlocking(&txp);
 
     txp.route.destination = CPX_T_STM32;
     espAppSendToRouterBlocking(&txp);
@@ -486,4 +486,5 @@ void wifi_init() {
                       portMAX_DELAY);
 
   ESP_LOGI("WIFI", "Wifi initialized");
+  wifi_init_sta("One", "66666666");
 }
