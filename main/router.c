@@ -59,7 +59,7 @@ static CPXRoutablePacket_t espRxBuf;
 typedef void (*Receiver_t)(CPXRoutablePacket_t* packet);
 typedef void (*Sender_t)(const CPXRoutablePacket_t* packet);
 
-static const int START_UP_GAP8_ROUTER_RUNNING = BIT0;
+//static const int START_UP_GAP8_ROUTER_RUNNING = BIT0;
 static const int START_UP_CF_ROUTER_RUNNING = BIT1;
 static const int START_UP_ESP_ROUTER_RUNNING = BIT2;
 static const int START_UP_WIFI_ROUTER_RUNNING = BIT3;
@@ -126,10 +126,10 @@ static void route(Receiver_t receive, CPXRoutablePacket_t* rxp, RouteContext_t* 
   }
 }
 
-static void router_from_gap8(void* _param) {
-  xEventGroupSetBits(startUpEventGroup, START_UP_GAP8_ROUTER_RUNNING);
-  route(spi_transport_receive, &spiRxBuf, &gap8_task_context, "GAP8");
-}
+// static void router_from_gap8(void* _param) {
+//   xEventGroupSetBits(startUpEventGroup, START_UP_GAP8_ROUTER_RUNNING);
+//   route(spi_transport_receive, &spiRxBuf, &gap8_task_context, "GAP8");
+// }
 
 static void router_from_crazyflie(void* _param) {
   xEventGroupSetBits(startUpEventGroup, START_UP_CF_ROUTER_RUNNING);
@@ -149,16 +149,15 @@ static void router_from_wifi(void* _param) {
 
 void router_init() {
   startUpEventGroup = xEventGroupCreate();
-  xEventGroupClearBits(startUpEventGroup, START_UP_GAP8_ROUTER_RUNNING | START_UP_CF_ROUTER_RUNNING | START_UP_ESP_ROUTER_RUNNING | START_UP_WIFI_ROUTER_RUNNING);
+  xEventGroupClearBits(startUpEventGroup,  START_UP_CF_ROUTER_RUNNING | START_UP_ESP_ROUTER_RUNNING | START_UP_WIFI_ROUTER_RUNNING);
 
-  xTaskCreate(router_from_gap8, "Router from GAP8", 5000, NULL, 1, NULL);
+  //xTaskCreate(router_from_gap8, "Router from GAP8", 5000, NULL, 1, NULL);
   xTaskCreate(router_from_crazyflie, "Router from CF", 5000, NULL, 1, NULL);
   xTaskCreate(router_from_esp32, "Router from ESP32", 5000, NULL, 1, NULL);
   xTaskCreate(router_from_wifi, "Router from WIFI", 5000, NULL, 1, NULL);
 
   ESP_LOGI("ROUTER", "Waiting for tasks to start");
   xEventGroupWaitBits(startUpEventGroup,
-                      START_UP_GAP8_ROUTER_RUNNING |
                       START_UP_CF_ROUTER_RUNNING |
                       START_UP_ESP_ROUTER_RUNNING |
                       START_UP_WIFI_ROUTER_RUNNING,

@@ -39,13 +39,19 @@
 #include "driver/spi_slave.h"
 #include "esp_log.h"
 
+#if ESP_IDF_VERSION >= ESP_IDF_VERSION_VAL(4, 4, 0)
+#define VSPI_HOST SPI3_HOST
+#else
+#define VSPI_HOST VSPI_HOST
+#endif
+
 #define GAP_RTT_GPIO 32
 #define ESP_RTT_GPIO 2
 
-#define SPI_CS_GPIO 5
-#define SPI_MOSI_GPIO 19
-#define SPI_MISO_GPIO 23
-#define SPI_SCLK_GPIO 18
+#define SPI_CS_GPIO 10
+#define SPI_MOSI_GPIO 11
+#define SPI_MISO_GPIO 13
+#define SPI_SCLK_GPIO 12
 
 #define SPI_BUFFER_LEN (sizeof(SpiBuffer_t) + 2)
 
@@ -198,7 +204,7 @@ void spi_transport_init() {
     // Launching SPI communication task
     startUpEventGroup = xEventGroupCreate();
     xEventGroupClearBits(startUpEventGroup, START_UP_MAIN_TASK);
-    xTaskCreate(spi_task, "SPI transport", 5000, NULL, 1, &spi_task_handle);
+    xTaskCreate(spi_task, "SPI transport", 8192, NULL, 1, &spi_task_handle);
     ESP_LOGI("SPI", "Waiting for task to start");
     xEventGroupWaitBits(startUpEventGroup,
                         START_UP_MAIN_TASK,

@@ -45,7 +45,7 @@
 #include "esp_netif.h"
 
 #include "com.h"
-#define BLINK_GPIO 2
+#include "led.h"
 
 static esp_routable_packet_t rxp;
 static esp_routable_packet_t txp;
@@ -365,17 +365,17 @@ void wifi_led_task(void *pvParameters)
   int ledstate = 0;
   while(1) {
     if(clientConnection == NO_CONNECTION){
-      gpio_set_level(BLINK_GPIO, !ledstate);
+      led_set(!ledstate);
       ledstate = !ledstate;
       vTaskDelay(pdMS_TO_TICKS(500));
     } else {
       EventBits_t bits = xEventGroupWaitBits(s_wifi_event_group, WIFI_PACKET_SENDING | WIFI_PACKET_WAIT_SEND  , pdFALSE,pdFALSE,portMAX_DELAY);
       if (bits & WIFI_PACKET_SENDING) {
-        gpio_set_level(BLINK_GPIO,1);
+        led_set(1);
         xEventGroupClearBits(s_wifi_event_group, WIFI_PACKET_SENDING);
       }
       if (bits & WIFI_PACKET_WAIT_SEND ) {
-        gpio_set_level(BLINK_GPIO,0);
+        led_set(0);
         xEventGroupClearBits(s_wifi_event_group, WIFI_PACKET_WAIT_SEND);
       }
     }
@@ -486,5 +486,5 @@ void wifi_init() {
                       portMAX_DELAY);
 
   ESP_LOGI("WIFI", "Wifi initialized");
-  wifi_init_sta("One", "66666666");
+  wifi_init_softap("nokov_esp32s3", "nokovflie");
 }

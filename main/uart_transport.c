@@ -81,8 +81,8 @@ static uart_transport_packet_t rxp;
 static EventGroupHandle_t evGroup;
 static EventGroupHandle_t startUpEventGroup;
 
-#define TXD_PIN (GPIO_NUM_1) // Nina 22 => 1
-#define RXD_PIN (GPIO_NUM_3) // Nina 23 => 3
+#define TXD_PIN (GPIO_NUM_43) // Nina 22 => 1
+#define RXD_PIN (GPIO_NUM_44) // Nina 23 => 3
 
 #define CTS_EVENT (1<<0)
 #define CTR_EVENT (1<<1)
@@ -111,7 +111,7 @@ static void uart_tx_task(void* _param) {
   xEventGroupSetBits(startUpEventGroup, START_UP_TX_RUNNING);
 
   do {
-    uart_write_bytes(UART_NUM_2, &ctr, sizeof(ctr));
+    uart_write_bytes(UART_NUM_0, &ctr, sizeof(ctr));
     vTaskDelay(10);
     evBits = xEventGroupGetBits(evGroup);
   } while ((evBits & CTS_EVENT) != CTS_EVENT);
@@ -128,7 +128,7 @@ static void uart_tx_task(void* _param) {
                                 portMAX_DELAY);
       if ((evBits & CTR_EVENT) == CTR_EVENT) {
         ESP_LOGD("UART", "Sent CTR");
-        uart_write_bytes(UART_NUM_2, &ctr, sizeof(ctr));
+        uart_write_bytes(UART_NUM_0, &ctr, sizeof(ctr));
       }
     }
 
@@ -150,11 +150,11 @@ static void uart_tx_task(void* _param) {
                                 portMAX_DELAY);
         if ((evBits & CTR_EVENT) == CTR_EVENT) {
           ESP_LOGD("UART", "Sent CTR");
-          uart_write_bytes(UART_NUM_2, &ctr, sizeof(ctr));
+          uart_write_bytes(UART_NUM_0, &ctr, sizeof(ctr));
         }
       } while ((evBits & CTS_EVENT) != CTS_EVENT);
       ESP_LOGD("UART", "Sending packet");
-      uart_write_bytes(UART_NUM_2, &txp, txp.payloadLength + UART_META_LENGTH);
+      uart_write_bytes(UART_NUM_0, &txp, txp.payloadLength + UART_META_LENGTH);
     }
   }
 }
@@ -165,16 +165,16 @@ static void uart_rx_task(void* _param) {
 
   while(1) {
     do {
-      uart_read_bytes(UART_NUM_2, &rxp.start, 1, portMAX_DELAY);
+      uart_read_bytes(UART_NUM_0, &rxp.start, 1, portMAX_DELAY);
     } while (rxp.start != 0xFF);
 
-    uart_read_bytes(UART_NUM_2, &rxp.payloadLength, 1, portMAX_DELAY);
+    uart_read_bytes(UART_NUM_0, &rxp.payloadLength, 1, portMAX_DELAY);
 
     if (rxp.payloadLength == 0) {
       ESP_LOGD("UART", "Received CTS");
       xEventGroupSetBits(evGroup, CTS_EVENT);
     } else {
-      uart_read_bytes(UART_NUM_2, rxp.payload, rxp.payloadLength + UART_CRC_LENGTH, portMAX_DELAY);
+      uart_read_bytes(UART_NUM_0, rxp.payload, rxp.payloadLength + UART_CRC_LENGTH, portMAX_DELAY);
       assert (rxp.payload[rxp.payloadLength] == calcCrc(&rxp));
 
       ESP_LOGD("UART", "Received packet");
@@ -204,12 +204,12 @@ void uart_transport_init() {
         .parity = UART_PARITY_DISABLE,
         .stop_bits = UART_STOP_BITS_1,
         .flow_ctrl = UART_HW_FLOWCTRL_DISABLE,
-        //.source_clk = UART_SCLK_APB,
+        //.source_clk = UART_SCLK_XTAL,
     };
     // We won't use a buffer for sending data.
-    uart_driver_install(UART_NUM_2, UART_TRANSPORT_MTU * 2, UART_TRANSPORT_MTU * 2, 0, NULL, 0);
-    uart_param_config(UART_NUM_2, &uart_config);
-    uart_set_pin(UART_NUM_2, 15, 13, UART_PIN_NO_CHANGE, UART_PIN_NO_CHANGE);
+    ESP_ERROR_CHECK(uart_driver_install(UART_NUM_0, UART_TRANSPORT_MTU * 2, UART_TRANSPORT_MTU * 2, 0, NULL, 0));
+    ESP_ERROR_CHECK(uart_param_config(UART_NUM_0, &uart_config));
+    ESP_ERROR_CHECK(uart_set_pin(UART_NUM_0, TXD_PIN, RXD_PIN, UART_PIN_NO_CHANGE, UART_PIN_NO_CHANGE));
 
     // Launching communication tasks
     startUpEventGroup = xEventGroupCreate();

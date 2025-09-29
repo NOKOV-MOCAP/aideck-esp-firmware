@@ -43,10 +43,7 @@
 #include "test.h"
 #include "wifi.h"
 #include "system.h"
-
-/* The LED is connected on GPIO */
-#define BLINK_GPIO 2
-
+#include "led.h"
 // TODO krri remove?
 // void test_echo(int count) {
 //     static spi_transport_packet_t packet;
@@ -142,27 +139,26 @@ void app_main(void)
     ESP_ERROR_CHECK(nvs_flash_init());
     ESP_ERROR_CHECK(esp_event_loop_create_default());
     esp_log_level_set("DISCOVERY", ESP_LOG_DEBUG);
-    gpio_pad_select_gpio(BLINK_GPIO);
-    gpio_set_direction(BLINK_GPIO, GPIO_MODE_OUTPUT);
-    gpio_set_level(BLINK_GPIO, 1);
+
+    led_init();
 
     // Intalling GPIO ISR service so that other parts of the code can
     // setup individual GPIO interrupt routines
     gpio_install_isr_service(ESP_INTR_FLAG_EDGE);
 
-    spi_transport_init();
+    //spi_transport_init();
 
-    // const uart_config_t uart_config = {
-    //   .baud_rate = 576000,
-    //   .data_bits = UART_DATA_8_BITS,
-    //   .parity = UART_PARITY_DISABLE,
-    //   .stop_bits = UART_STOP_BITS_1,
-    //   .flow_ctrl = UART_HW_FLOWCTRL_DISABLE,
-    // };
-    // // We won't use a buffer for sending data.
-    // uart_driver_install(UART_NUM_1, 1000, 1000, 0, NULL, 0);
-    // uart_param_config(UART_NUM_1, &uart_config);
-    // uart_set_pin(UART_NUM_1, 0, 25, UART_PIN_NO_CHANGE, UART_PIN_NO_CHANGE);
+    const uart_config_t uart_config = {
+      .baud_rate = 576000,
+      .data_bits = UART_DATA_8_BITS,
+      .parity = UART_PARITY_DISABLE,
+      .stop_bits = UART_STOP_BITS_1,
+      .flow_ctrl = UART_HW_FLOWCTRL_DISABLE,
+    };
+    // We won't use a buffer for sending data.
+    uart_driver_install(UART_NUM_1, 1000, 1000, 0, NULL, 0);
+    uart_param_config(UART_NUM_1, &uart_config);
+    uart_set_pin(UART_NUM_1, 4, 5, UART_PIN_NO_CHANGE, UART_PIN_NO_CHANGE);
 
     ESP_LOGI("SYS", "\n\n -- Starting up --\n");
     ESP_LOGI("SYS", "Minimum free heap size: %d bytes", esp_get_minimum_free_heap_size());
@@ -172,12 +168,12 @@ void app_main(void)
     com_init();
 
     // TODO krri remove test
-    test_init();
+    //test_init();
 
     wifi_init();
     router_init();
 
-    //esp_log_set_vprintf(cpx_and_uart_vprintf);
+    esp_log_set_vprintf(cpx_and_uart_vprintf);
 
     system_init();
 

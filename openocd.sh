@@ -1,0 +1,1 @@
+openocd -f interface/usb-jtag.cfg -f board/esp32s3-builtin.cfg  -c 'adapter_khz 20000'
