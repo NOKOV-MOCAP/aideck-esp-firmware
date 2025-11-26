@@ -63,7 +63,7 @@ static void configure_led(void)
 
 #elif CONFIG_BLINK_LED_GPIO
 
-static void blink_led(led_state)
+static void blink_led(uint8_t led_state)
 {
     /* Set the GPIO level according to the state (LOW or HIGH)*/
     gpio_set_level(BLINK_GPIO, led_state);
