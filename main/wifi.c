@@ -486,5 +486,4 @@ void wifi_init() {
                       portMAX_DELAY);
 
   ESP_LOGI("WIFI", "Wifi initialized");
-  wifi_init_softap("nokov_esp32s3", "nokovflie");
 }
