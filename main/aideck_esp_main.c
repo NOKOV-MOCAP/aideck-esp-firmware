@@ -128,17 +128,17 @@ void app_main(void)
 {
     // Menuconfig option set to DEBUG
     esp_log_level_set("*", ESP_LOG_ERROR);
-    esp_log_level_set("SPI", ESP_LOG_DEBUG);
-    esp_log_level_set("UART", ESP_LOG_DEBUG);
-    esp_log_level_set("SYS", ESP_LOG_DEBUG);
-    esp_log_level_set("ROUTER", ESP_LOG_DEBUG);
-    esp_log_level_set("COM", ESP_LOG_DEBUG);
-    esp_log_level_set("TEST", ESP_LOG_DEBUG);
-    esp_log_level_set("WIFI", ESP_LOG_DEBUG);
+    esp_log_level_set("SPI", ESP_LOG_INFO);
+    esp_log_level_set("UART", ESP_LOG_INFO);
+    esp_log_level_set("SYS", ESP_LOG_INFO);
+    esp_log_level_set("ROUTER", ESP_LOG_INFO);
+    esp_log_level_set("COM", ESP_LOG_INFO);
+    esp_log_level_set("TEST", ESP_LOG_INFO);
+    esp_log_level_set("WIFI", ESP_LOG_INFO);
 
     ESP_ERROR_CHECK(nvs_flash_init());
     ESP_ERROR_CHECK(esp_event_loop_create_default());
-    esp_log_level_set("DISCOVERY", ESP_LOG_DEBUG);
+    esp_log_level_set("DISCOVERY", ESP_LOG_INFO);
 
     led_init();
 
