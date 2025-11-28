@@ -15,5 +15,6 @@
     "files.associations": {
         "system.h": "c",
         "led_strip.h": "c"
-    }
+    },
+    "idf.flashType": "UART"
 }

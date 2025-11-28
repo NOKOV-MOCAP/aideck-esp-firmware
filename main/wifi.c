@@ -57,7 +57,7 @@ static char ssid[MAX_SSID_SIZE];
 static char key[MAX_SSID_SIZE];
 
 static const int WIFI_CONNECTED_BIT = BIT0;
-static const int WIFI_SOCKET_DISCONNECTED = BIT1;
+static const int WIFI_CLIENT_CONNECTED = BIT1;
 static const int WIFI_PACKET_WAIT_SEND = BIT2;
 static const int WIFI_PACKET_SENDING = BIT3;
 static EventGroupHandle_t s_wifi_event_group;
@@ -68,7 +68,6 @@ static const int START_UP_TX_TASK = BIT2;
 static const int START_UP_CTRL_TASK = BIT3;
 static EventGroupHandle_t startUpEventGroup;
 
-
 #define NO_CONNECTION -1
 #define WIFI_HOST_QUEUE_LENGTH (2)
 
@@ -78,10 +77,11 @@ static xQueueHandle wifiTxQueue;
 /* Log printout tag */
 static const char *TAG = "WIFI";
 
-/* Socket for receiving WiFi connections */
-static int serverSock = -1;
-/* Accepted WiFi connection */
-static int clientConnection = NO_CONNECTION;
+/* UDP socket */
+static int udpSock = -1;
+/* Client address for UDP */
+static struct sockaddr_in clientAddr;
+static bool clientConnected = false;
 
 enum {
   WIFI_CTRL_SET_SSID                = 0x10,
@@ -149,9 +149,6 @@ static void event_handler(void* handlerArg, esp_event_base_t eventBase, int32_t 
           txp.data[0] = WIFI_CTRL_STATUS_WIFI_CONNECTED;
           memcpy(&txp.data[1], &event->ip_info.ip.addr, sizeof(uint32_t));
           txp.dataLength = 1 + sizeof(uint32_t);
-
-          // TODO: We should probably not block here...
-          // espAppSendToRouterBlocking(&txp);
 
           txp.route.destination = CPX_T_STM32;
           espAppSendToRouterBlocking(&txp);
@@ -224,14 +221,12 @@ static void wifi_ctrl(void* _param) {
         memcpy(ssid, &rxp.data[1], rxp.dataLength - 1);
         ssid[rxp.dataLength - 1 + 1] = 0;
         ESP_LOGD(TAG, "SSID: %s", ssid);
-        // Save to NVS?
         break;
       case WIFI_CTRL_SET_KEY:
         ESP_LOGD("WIFI", "Should set password");
         memcpy(key, &rxp.data[1], rxp.dataLength - 1);
         key[rxp.dataLength - 1 + 1] = 0;
         ESP_LOGD(TAG, "KEY: %s", key);
-        // Save to NVS?
         break;
       case WIFI_CTRL_WIFI_CONNECT:
         ESP_LOGD("WIFI", "Should connect");
@@ -255,61 +250,47 @@ static void wifi_ctrl(void* _param) {
   }
 }
 
-static void close_client_socket()
-{
-    close(clientConnection);
-    clientConnection = NO_CONNECTION;
-    xEventGroupSetBits(s_wifi_event_group, WIFI_SOCKET_DISCONNECTED);
-}
-
-void wifi_bind_socket() {
+void wifi_create_udp_socket() {
   char addr_str[128];
   int addr_family;
   int ip_protocol;
   struct sockaddr_in destAddr;
+  
   destAddr.sin_addr.s_addr = htonl(INADDR_ANY);
   destAddr.sin_family = AF_INET;
-  destAddr.sin_port = htons(5000);
+  destAddr.sin_port = htons(5000);  // UDP port
   addr_family = AF_INET;
   ip_protocol = IPPROTO_IP;
+  
   inet_ntoa_r(destAddr.sin_addr, addr_str, sizeof(addr_str) - 1);
-    serverSock = socket(addr_family, SOCK_STREAM, ip_protocol);
-  if (serverSock < 0) {
-    ESP_LOGE(TAG, "Unable to create socket: errno %d", errno);
+  
+  // Create UDP socket
+  udpSock = socket(addr_family, SOCK_DGRAM, ip_protocol);
+  if (udpSock < 0) {
+    ESP_LOGE(TAG, "Unable to create UDP socket: errno %d", errno);
+    return;
   }
-  ESP_LOGD(TAG, "Socket created");
+  ESP_LOGD(TAG, "UDP socket created");
 
-  int err = bind(serverSock, (struct sockaddr *)&destAddr, sizeof(destAddr));
+  // Bind socket
+  int err = bind(udpSock, (struct sockaddr *)&destAddr, sizeof(destAddr));
   if (err != 0) {
     ESP_LOGE(TAG, "Socket unable to bind: errno %d", errno);
+    close(udpSock);
+    udpSock = -1;
+    return;
   }
-  ESP_LOGD(TAG, "Socket binded");
-
-  err = listen(serverSock, 1);
-  if (err != 0) {
-    ESP_LOGE(TAG, "Error occured during listen: errno %d", errno);
-  }
-  ESP_LOGD(TAG, "Socket listening");
-}
-
-void wifi_wait_for_socket_connected() {
-  ESP_LOGI(TAG, "Waiting for connection");
-  struct sockaddr sourceAddr;
-  uint addrLen = sizeof(sourceAddr);
-  clientConnection = accept(serverSock, (struct sockaddr *)&sourceAddr, &addrLen);
-  if (clientConnection < 0) {
-    ESP_LOGE(TAG, "Unable to accept connection: errno %d", errno);
-  } else {
-     ESP_LOGI(TAG, "Connection accepted");
-  }
-}
-
-void wifi_wait_for_disconnect() {
-  xEventGroupWaitBits(s_wifi_event_group, WIFI_SOCKET_DISCONNECTED, pdTRUE, pdFALSE, portMAX_DELAY);
+  
+  // Set socket timeout for non-blocking receive
+  struct timeval timeout;
+  timeout.tv_sec = 0;
+  timeout.tv_usec = 100000; // 100ms timeout
+  setsockopt(udpSock, SOL_SOCKET, SO_RCVTIMEO, &timeout, sizeof(timeout));
+  
+  ESP_LOGD(TAG, "UDP socket binded to port 5000");
 }
 
 static void wifi_task(void *pvParameters) {
-
   s_wifi_event_group = xEventGroupCreate();
 
   esp_event_handler_instance_register(WIFI_EVENT, ESP_EVENT_ANY_ID, event_handler, NULL, NULL);
@@ -318,45 +299,26 @@ static void wifi_task(void *pvParameters) {
   wifi_init_config_t cfg = WIFI_INIT_CONFIG_DEFAULT();
   ESP_ERROR_CHECK(esp_wifi_init(&cfg));
 
+  esp_wifi_set_ps(WIFI_PS_NONE); // 禁用WiFi省电
+  esp_wifi_set_max_tx_power(80);
+  esp_wifi_set_bandwidth(ESP_IF_WIFI_STA, WIFI_BW_HT40);
+  
   uint8_t mac[6];
   ESP_ERROR_CHECK(esp_wifi_get_mac(ESP_IF_WIFI_AP, mac));
   ESP_LOGD(TAG, "AP MAC is %x:%x:%x:%x:%x:%x", mac[0], mac[1], mac[2], mac[3], mac[4], mac[5]);
   ESP_ERROR_CHECK(esp_wifi_get_mac(ESP_IF_WIFI_STA, mac));
   ESP_LOGD(TAG, "STA MAC is %x:%x:%x:%x:%x:%x", mac[0], mac[1], mac[2], mac[3], mac[4], mac[5]);
 
-  wifi_bind_socket();
+  wifi_create_udp_socket();
 
   xEventGroupSetBits(startUpEventGroup, START_UP_MAIN_TASK);
+  
+  // UDP doesn't need connection management like TCP
+  // We'll handle client connection through first received packet
+  ESP_LOGI(TAG, "UDP server started on port 5000");
+  
   while (1) {
-    //blink_period_ms = 500;
-    wifi_wait_for_socket_connected();
-    ESP_LOGI(TAG, "Client connected");
-
-    //blink_period_ms = 100;
-
-    // Not thread safe!
-    cpxInitRoute(CPX_T_ESP32, CPX_T_GAP8, CPX_F_WIFI_CTRL, &txp.route);
-    txp.data[0] = WIFI_CTRL_STATUS_CLIENT_CONNECTED;
-    txp.data[1] = 1;    // connected
-    txp.dataLength = 2;
-    //espAppSendToRouterBlocking(&txp);
-
-    txp.route.destination = CPX_T_STM32;
-    espAppSendToRouterBlocking(&txp);
-
-    // Probably not the best, should be handled in some other way?
-    wifi_wait_for_disconnect();
-    ESP_LOGI(TAG, "Client disconnected");
-
-    // Not thread safe!
-    cpxInitRoute(CPX_T_ESP32, CPX_T_GAP8, CPX_F_WIFI_CTRL, &txp.route);
-    txp.data[0] = WIFI_CTRL_STATUS_CLIENT_CONNECTED;
-    txp.data[1] = 0;    // disconnected
-    txp.dataLength = 2;
-    //espAppSendToRouterBlocking(&txp);
-
-    txp.route.destination = CPX_T_STM32;
-    espAppSendToRouterBlocking(&txp);
+    vTaskDelay(pdMS_TO_TICKS(1000)); // Main task doesn't need to do much for UDP
   }
 }
 
@@ -364,12 +326,12 @@ void wifi_led_task(void *pvParameters)
 {
   int ledstate = 0;
   while(1) {
-    if(clientConnection == NO_CONNECTION){
+    if(!clientConnected){
       led_set(!ledstate);
       ledstate = !ledstate;
       vTaskDelay(pdMS_TO_TICKS(500));
     } else {
-      EventBits_t bits = xEventGroupWaitBits(s_wifi_event_group, WIFI_PACKET_SENDING | WIFI_PACKET_WAIT_SEND  , pdFALSE,pdFALSE,portMAX_DELAY);
+      EventBits_t bits = xEventGroupWaitBits(s_wifi_event_group, WIFI_PACKET_SENDING | WIFI_PACKET_WAIT_SEND, pdFALSE, pdFALSE, portMAX_DELAY);
       if (bits & WIFI_PACKET_SENDING) {
         led_set(1);
         xEventGroupClearBits(s_wifi_event_group, WIFI_PACKET_SENDING);
@@ -383,14 +345,17 @@ void wifi_led_task(void *pvParameters)
 }
 
 void wifi_send_packet(const char * buffer, size_t size) {
-  if (clientConnection != NO_CONNECTION) {
-    ESP_LOGD(TAG, "Sending WiFi packet of size %u", size);
+  if (clientConnected && udpSock >= 0) {
+    ESP_LOGD(TAG, "Sending UDP packet of size %u", size);
     xEventGroupSetBits(s_wifi_event_group, WIFI_PACKET_SENDING);
-    int err = send(clientConnection, buffer, size, 0);
+    
+    int err = sendto(udpSock, buffer, size, 0, 
+                    (struct sockaddr*)&clientAddr, sizeof(clientAddr));
     if (err < 0) {
-      ESP_LOGE(TAG, "Error occurred during sending: errno %d", errno);
-      close_client_socket();
-
+      ESP_LOGE(TAG, "Error occurred during UDP sending: errno %d", errno);
+      // Don't close socket for UDP, just mark as disconnected
+      clientConnected = false;
+      xEventGroupClearBits(s_wifi_event_group, WIFI_CLIENT_CONNECTED);
     }
     xEventGroupSetBits(s_wifi_event_group, WIFI_PACKET_WAIT_SEND);
   }
@@ -417,24 +382,54 @@ static void wifi_sending_task(void *pvParameters) {
 static void wifi_receiving_task(void *pvParameters) {
   static WifiTransportPacket_t rxp_wifi;
   int len;
+  socklen_t addr_len = sizeof(clientAddr);
 
   xEventGroupSetBits(startUpEventGroup, START_UP_RX_TASK);
   while (1) {
-    len = recv(clientConnection, &rxp_wifi, 2, 0);
-    if (len > 0) {
-      ESP_LOGD(TAG, "Wire data length %i", rxp_wifi.payloadLength);
-      int totalRxLen = 0;
-      do {
-        len = recv(clientConnection, &rxp_wifi.payload[totalRxLen], rxp_wifi.payloadLength - totalRxLen, 0);
-        ESP_LOGD(TAG, "Read %i bytes", len);
-        totalRxLen += len;
-      } while (totalRxLen < rxp_wifi.payloadLength);
-      ESP_LOG_BUFFER_HEX_LEVEL(TAG, &rxp_wifi, 10, ESP_LOG_DEBUG);
-      xQueueSend(wifiRxQueue, &rxp_wifi, portMAX_DELAY);
-    } else if (len == 0) {
-      close_client_socket();  //Reading 0 bytes most often means the client has disconnected.
+    if (udpSock >= 0) {
+      // Receive UDP packet
+      len = recvfrom(udpSock, &rxp_wifi, sizeof(rxp_wifi), 0, 
+                    (struct sockaddr*)&clientAddr, &addr_len);
+      
+      if (len > 0) {
+        // First packet from a client - mark as connected
+        if (!clientConnected) {
+          clientConnected = true;
+          xEventGroupSetBits(s_wifi_event_group, WIFI_CLIENT_CONNECTED);
+          
+          // Notify about client connection
+          cpxInitRoute(CPX_T_ESP32, CPX_T_GAP8, CPX_F_WIFI_CTRL, &txp.route);
+          txp.data[0] = WIFI_CTRL_STATUS_CLIENT_CONNECTED;
+          txp.data[1] = 1;    // connected
+          txp.dataLength = 2;
+          txp.route.destination = CPX_T_STM32;
+          espAppSendToRouterBlocking(&txp);
+          
+          ESP_LOGI(TAG, "UDP client connected from %s:%d", 
+                  inet_ntoa(clientAddr.sin_addr), ntohs(clientAddr.sin_port));
+        }
+        
+        ESP_LOGD(TAG, "Received UDP packet of size %i", len);
+        
+        // For UDP, we expect the whole packet in one recv
+        if (len >= 2) { // At least the length field
+          // The packet structure should be complete
+          xQueueSend(wifiRxQueue, &rxp_wifi, portMAX_DELAY);
+        }
+      } else if (len < 0) {
+        if (errno != EAGAIN && errno != EWOULDBLOCK) {
+          ESP_LOGE(TAG, "UDP receive error: errno %d", errno);
+        }
+        // For UDP, we don't close the socket on receive errors
+      }
+      
+      // Check if we should consider client disconnected (no packets for a while)
+      // This is a simple implementation - you might want more sophisticated timeout handling
+      if (clientConnected) {
+        // Could implement timeout here if needed
+      }
     } else {
-      vTaskDelay(10);
+      vTaskDelay(pdMS_TO_TICKS(100));
     }
   }
 }
@@ -445,7 +440,6 @@ void wifi_transport_send(const CPXRoutablePacket_t* packet) {
 }
 
 void wifi_transport_receive(CPXRoutablePacket_t* packet) {
-  // Not reentrant safe. Assuming only one task is popping the queue
   static WifiTransportPacket_t qPacket;
   xQueueReceive(wifiRxQueue, &qPacket, portMAX_DELAY);
 
@@ -458,7 +452,6 @@ void wifi_transport_receive(CPXRoutablePacket_t* packet) {
 
 void wifi_init() {
   esp_netif_init();
-
   s_wifi_event_group = xEventGroupCreate();
 
   wifiRxQueue = xQueueCreate(WIFI_HOST_QUEUE_LENGTH, sizeof(WifiTransportPacket_t));
@@ -485,5 +478,5 @@ void wifi_init() {
                       pdTRUE, // Wait for all bits
                       portMAX_DELAY);
 
-  ESP_LOGI("WIFI", "Wifi initialized");
+  ESP_LOGI("WIFI", "WiFi initialized with UDP transport");
 }
